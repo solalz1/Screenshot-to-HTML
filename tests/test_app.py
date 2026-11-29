@@ -1,3 +1,5 @@
+import importlib
+import json
 import os
 import sys
 import tempfile
@@ -274,8 +276,42 @@ class TestAPIValidation:
 
     def test_check_key_empty_api_key(self):
         """Test API key validation with empty key"""
-        with pytest.raises(gr.Error, match="Gemini API Key is empty"):
+        with (
+            patch("app.api_key", ""),
+            pytest.raises(gr.Error, match="Gemini API Key is empty"),
+        ):
             check_key("", "test_model")
+
+    @patch("app.genai.configure")
+    @patch("app.genai.get_model")
+    @patch("app.gr.Success")
+    def test_check_key_falls_back_to_server_key(
+        self, mock_success, mock_get_model, mock_configure
+    ):
+        """An empty key box uses the key set on the server; a typed key wins."""
+        with (
+            patch("app.api_key", "server-key"),
+            patch("app.gr.Code"),
+            patch("app.gr.Tabs"),
+        ):
+            check_key("", "gemini-flash-latest")
+            mock_configure.assert_called_with(api_key="server-key")
+            check_key("  user-key ", "gemini-flash-latest")
+            mock_configure.assert_called_with(api_key="user-key")
+
+    def test_server_key_is_not_sent_to_the_page(self, monkeypatch):
+        """GOOGLE_API_KEY must not appear in the config Gradio sends to browsers."""
+        monkeypatch.setenv("GOOGLE_API_KEY", "server-secret-123")
+        try:
+            module = importlib.reload(app)
+            assert module.api_key == "server-secret-123"
+            assert module.gemini_api_key.value == ""
+            assert "server-secret-123" not in json.dumps(
+                module.demo.get_config_file(), default=str
+            )
+        finally:
+            monkeypatch.delenv("GOOGLE_API_KEY")
+            importlib.reload(app)
 
     @patch("app.genai")
     def test_check_key_invalid_api_key(self, mock_genai):
