@@ -16,7 +16,16 @@ def extract_html_code(text: str):
         raise ValueError("No HTML code block found in the text")
 
 
+# Key configured on the server (.env, Docker, Space secrets). It stays on the
+# server: a component value is sent to every visitor's browser, even for a
+# password Textbox, so the key box starts empty and falls back to this one.
 api_key = os.getenv("GOOGLE_API_KEY", "")
+
+
+def resolve_api_key(gemini_api_key):
+    """The key typed in the page, or the server's key when the box is empty."""
+    return (gemini_api_key or "").strip() or api_key
+
 
 # "-latest" aliases always point to Google's current Flash and Pro models. Dated
 # preview ids (gemini-2.5-flash-preview-04-17, ...) are shut down a few months
@@ -942,7 +951,7 @@ def stream_code(image_input, gemini_api_key, model_name):
     if not image_input:
         raise gr.Error("Upload a screenshot first.")
     gr.Info("Generating code from screenshot...")
-    genai.configure(api_key=gemini_api_key)
+    genai.configure(api_key=resolve_api_key(gemini_api_key))
 
     # Upload the image file
     image_file = genai.upload_file(image_input)
@@ -1005,11 +1014,12 @@ def clear(html_display, code_display):
 
 
 def check_key(gemini_api_key, model_name):
-    if gemini_api_key == "":
+    key = resolve_api_key(gemini_api_key)
+    if key == "":
         raise gr.Error("Gemini API Key is empty")
 
     try:
-        genai.configure(api_key=gemini_api_key)
+        genai.configure(api_key=key)
         # Looking up the selected model checks the key and the model at once,
         # without generating anything (no quota used).
         genai.get_model(f"models/{model_name.removeprefix('models/')}")
@@ -1049,7 +1059,10 @@ with gr.Blocks(theme=gr.themes.Default()) as demo:  # You can experiment with th
             gemini_api_key = gr.Textbox(
                 label="Gemini API Key",
                 info="You can try with Gemini Flash *for free* on https://aistudio.google.com/app/apikey",
-                value=api_key,
+                value="",
+                placeholder=(
+                    "Leave empty to use the key set on the server" if api_key else None
+                ),
                 interactive=True,
                 type="password",
             )
